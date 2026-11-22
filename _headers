@@ -1,0 +1,23 @@
+/snapshot/meta.json
+  Cache-Control: no-cache
+
+/snapshot/core.json
+  Cache-Control: public, max-age=600
+
+/snapshot/sparks.json
+  Cache-Control: public, max-age=600
+
+/snapshot/industries.json
+  Cache-Control: public, max-age=600
+
+/snapshot/detail/*
+  Cache-Control: public, max-age=86400
+
+/static/*
+  Cache-Control: public, max-age=600
+
+/index.html
+  Cache-Control: no-cache
+
+/detail
+  Cache-Control: no-cache
