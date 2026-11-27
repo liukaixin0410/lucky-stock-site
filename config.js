@@ -2,5 +2,5 @@ window.STOCK_APP = {
   mode: "static",
   snapshot: "snapshot/",
   detailPage: "detail.html",
-  updateMode: "gateway"
+  updateMode: "unavailable"
 };

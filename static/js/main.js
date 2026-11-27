@@ -303,6 +303,7 @@
 
   var staticReady = null, staticCore = null, staticRows = [], staticByCode = {};
   var staticMeta = null, staticSparks = null, staticIndustries = null;
+  var staticAssetsBase = SNAP_BASE;
   var staticRendered = false;
   var staticUpdateTimer = null;
 
@@ -343,7 +344,7 @@
   function loadStaticSparks() {
     if (staticSparks) return Promise.resolve(staticSparks);
     var ver = encodeURIComponent((staticMeta && (staticMeta.built_at || staticMeta.trade_date)) || "");
-    return fetch(SNAP_BASE + "sparks.json?v=" + ver).then(function (resp) {
+    return fetch(staticAssetsBase + "sparks.json?v=" + ver).then(function (resp) {
       if (!resp.ok) throw new Error("HTTP " + resp.status);
       return resp.json();
     }).then(function (doc) {
@@ -360,18 +361,24 @@
       // 首屏已渲染则补画走势图；图形失败只影响这两列（显补齐中），不影响主表
       if (staticRendered && document.body.dataset.page !== "detail") loadData();
       return doc;
-    }).catch(function () { return null; });
+    }).catch(function (err) {
+      console.error("走势图快照加载失败", err);
+      var pill = $("taskPill");
+      if (pill) { pill.textContent = "走势图加载失败：" + err.message; pill.className = "pill"; }
+      return null;
+    });
   }
 
   function ensureStatic() {
     if (staticReady) return staticReady;
-    staticReady = fetch(SNAP_BASE + "meta.json", { cache: "no-cache" }).then(function (resp) {
+    staticReady = fetch(SNAP_BASE + "meta.json?t=" + Date.now(), { cache: "no-store" }).then(function (resp) {
       if (!resp.ok) throw new Error("快照元数据加载失败 HTTP " + resp.status);
       return resp.json();
     }).then(function (meta) {
       staticMeta = meta;
+      staticAssetsBase = SNAP_BASE + (meta.assets_base || "");
       var ver = encodeURIComponent(meta.built_at || meta.trade_date || "");
-      return fetch(SNAP_BASE + "core.json?v=" + ver).then(function (resp) {
+      return fetch(staticAssetsBase + "core.json?v=" + ver).then(function (resp) {
         if (!resp.ok) throw new Error("快照数据加载失败 HTTP " + resp.status);
         return resp.json();
       });
@@ -510,8 +517,8 @@
         var name = String(row.name || "").toLowerCase();
         var code = String(row.code || "").toLowerCase().replace(/\./g, "");
         var symbol = String(row.symbol || "").toLowerCase();
-        if (opts.keyword.indexOf(name) < 0 && opts.keyword.indexOf(code) < 0 &&
-            opts.keyword.indexOf(symbol) < 0) return false;
+        if (name.indexOf(opts.keyword) < 0 && code.indexOf(opts.keyword) < 0 &&
+            symbol.indexOf(opts.keyword) < 0) return false;
       }
       if (!opts.include_incomplete && !opts.watch_only) {
         if (!row.flags || !row.flags.centers_done) {
@@ -618,7 +625,7 @@
       var bucket = String(row.db || 0);
       if (bucket.length < 2) bucket = "0" + bucket;
       var ver = encodeURIComponent((staticMeta && (staticMeta.built_at || staticMeta.trade_date)) || "");
-      return fetch(SNAP_BASE + "detail/" + bucket + ".json?v=" + ver).then(function (resp) {
+      return fetch(staticAssetsBase + "detail/" + bucket + ".json?v=" + ver).then(function (resp) {
         if (!resp.ok) throw new Error("详情数据加载失败 HTTP " + resp.status);
         return resp.json();
       }).then(function (doc) {
@@ -643,7 +650,7 @@
       if (path === "/api/industries") {
         if (staticIndustries) return staticIndustries;
         var ver = encodeURIComponent((staticMeta && staticMeta.built_at) || "");
-        return fetch(SNAP_BASE + "industries.json?v=" + ver).then(function (r) {
+        return fetch(staticAssetsBase + "industries.json?v=" + ver).then(function (r) {
           if (!r.ok) throw new Error("HTTP " + r.status);
           return r.json();
         }).then(function (doc) { staticIndustries = doc; return doc; });
@@ -725,6 +732,10 @@
   }
 
   function staticTriggerUpdate() {
+    if (APP_CFG.updateMode === "unavailable") {
+      alert("此 GitHub Pages 站点尚未配置更新网关。云端更新还受 GitHub 账号计费限制阻塞；请先在 GitHub Settings → Billing & plans 检查限制。当前展示的是已发布快照，刷新页面不会抓取新行情。");
+      return Promise.resolve({ accepted: false });
+    }
     // 安全约束：GitHub PAT 只保存在 Cloudflare Pages 环境变量中，由 /api/update 网关代持，
     // 绝不下发到浏览器。托管版未配置网关时如实报错，不伪造成功。
     return gatewayTriggerUpdate();
@@ -905,6 +916,10 @@
     if (rb) {
       rb.textContent = "更新数据";
       rb.title = "触发云端数据流水线（GitHub Actions），进度与失败原因实时显示";
+      if (APP_CFG.updateMode === "unavailable") {
+        rb.textContent = "更新未配置";
+        rb.title = "GitHub Pages 无更新网关；GitHub Actions 当前受账号计费限制阻塞";
+      }
     }
     var ampSel = $("amp_window");
     if (ampSel && ampSel.querySelector('option[value="custom"]')) {
@@ -1030,7 +1045,7 @@
     if (k === "amount") return numCell(r.amount_yi);
     if (k === "pe") return numCell(r.pe);
     if (k === "roe") {
-      var roe = ((r.fundamental_detail || {}).profitability || {}).roe;
+      var roe = STATIC ? r.roe : ((r.fundamental_detail || {}).profitability || {}).roe;
       // 基本面模块已完成仍为空 = 最新报告期未披露/两源均无值，显 — 而非无限期「补齐中」
       return roe === null || roe === undefined
         ? '<span class="muted">—</span>' : pctCell(roe, 2);

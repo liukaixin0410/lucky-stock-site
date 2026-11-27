@@ -1,6 +1,9 @@
 /snapshot/meta.json
   Cache-Control: no-cache
 
+/snapshot/v/*
+  Cache-Control: public, max-age=31536000, immutable
+
 /snapshot/core.json
   Cache-Control: public, max-age=600
 
