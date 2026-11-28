@@ -733,7 +733,7 @@
 
   function staticTriggerUpdate() {
     if (APP_CFG.updateMode === "unavailable") {
-      alert("此 GitHub Pages 站点尚未配置更新网关。云端更新还受 GitHub 账号计费限制阻塞；请先在 GitHub Settings → Billing & plans 检查限制。当前展示的是已发布快照，刷新页面不会抓取新行情。");
+      alert("此站点尚未配置更新网关。当前展示的是已发布快照，刷新页面不会抓取新行情。");
       return Promise.resolve({ accepted: false });
     }
     // 安全约束：GitHub PAT 只保存在 Cloudflare Pages 环境变量中，由 /api/update 网关代持，
@@ -750,15 +750,16 @@
     }
     var pill = $("taskPill");
     if (pill) { pill.textContent = "请求更新…"; pill.className = "pill live"; }
-    return fetch("/api/update", { method: "POST", headers: { "X-Update-Key": key } })
+    return fetch((APP_CFG.updateBase || "") + "/api/update", { method: "POST", headers: { "X-Update-Key": key } })
       .then(function (resp) {
         return resp.json().catch(function () { return {}; }).then(function (doc) {
-          if (!resp.ok) throw new Error(doc.detail || ("HTTP " + resp.status));
+          if (resp.status === 401) lsSet(LS_UPDATE_KEY, "");
+          if (!resp.ok && !(resp.status === 409 && doc.run_id)) throw new Error(doc.detail || ("HTTP " + resp.status));
           return doc;
         });
       })
       .then(function (doc) {
-        pollStaticUpdate(key);
+        pollStaticUpdate(key, doc);
         return doc;
       })
       .catch(function (err) {
@@ -768,12 +769,14 @@
       });
   }
 
-  function pollStaticUpdate(key) {
+  function pollStaticUpdate(key, ticket) {
     if (staticUpdateTimer) clearTimeout(staticUpdateTimer);
     var pill = $("taskPill");
     var started = Date.now();
     function tick() {
-      fetch("/api/update-status", { headers: { "X-Update-Key": key } })
+      var query = ticket.run_id ? "run_id=" + encodeURIComponent(ticket.run_id) :
+                  "request_id=" + encodeURIComponent(ticket.request_id);
+      fetch((APP_CFG.updateBase || "") + "/api/update-status?" + query, { headers: { "X-Update-Key": key } })
         .then(function (resp) {
           return resp.json().catch(function () { return {}; }).then(function (doc) {
             if (!resp.ok) throw new Error(doc.detail || ("HTTP " + resp.status));
@@ -785,7 +788,8 @@
             if (pill) { pill.textContent = "未配置更新网关"; pill.className = "pill"; }
             return;
           }
-          if (doc.status === "completed" && doc.conclusion === "success") {
+          if (doc.run_id) ticket.run_id = doc.run_id;
+          if (doc.status === "completed" && doc.conclusion === "success" && doc.published) {
             if (pill) { pill.textContent = "更新完成"; pill.className = "pill live"; }
             staticReady = null;
             staticRendered = false;
@@ -794,7 +798,7 @@
               .catch(function (e) { alert("新快照加载失败：" + e.message); });
             return;
           }
-          if (doc.status === "completed") {
+          if (doc.status === "completed" && doc.conclusion !== "success") {
             if (pill) { pill.textContent = "更新失败"; pill.className = "pill"; }
             var detail = (doc.steps || []).filter(function (s) { return s.conclusion === "failure"; })
               .map(function (s) { return s.name; }).join("、");
@@ -803,16 +807,17 @@
             return;
           }
           if (pill) {
-            pill.textContent = (doc.status === "queued" ? "排队中…" : (doc.current_step || "更新中…"));
+            pill.textContent = doc.status === "completed" ? "快照发布中…" :
+                               (doc.status === "queued" ? "排队中…" : (doc.current_step || "更新中…"));
             pill.className = "pill live";
           }
-          if (Date.now() - started < 45 * 60 * 1000) {
+          if (Date.now() - started < 6 * 60 * 60 * 1000) {
             staticUpdateTimer = setTimeout(tick, 5000);
           }
         })
         .catch(function (err) {
           if (pill) { pill.textContent = "状态查询失败"; pill.className = "pill"; }
-          if (Date.now() - started < 45 * 60 * 1000) staticUpdateTimer = setTimeout(tick, 8000);
+          if (Date.now() - started < 6 * 60 * 60 * 1000) staticUpdateTimer = setTimeout(tick, 8000);
         });
     }
     tick();
@@ -918,7 +923,7 @@
       rb.title = "触发云端数据流水线（GitHub Actions），进度与失败原因实时显示";
       if (APP_CFG.updateMode === "unavailable") {
         rb.textContent = "更新未配置";
-        rb.title = "GitHub Pages 无更新网关；GitHub Actions 当前受账号计费限制阻塞";
+        rb.title = "此站点尚未配置云端更新网关";
       }
     }
     var ampSel = $("amp_window");
