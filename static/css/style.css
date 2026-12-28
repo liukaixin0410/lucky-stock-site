@@ -194,10 +194,6 @@ table.years tr.partial-year td:first-child { box-shadow: inset 3px 0 0 #f5c542; 
   white-space: nowrap; vertical-align: 1px; cursor: help;
 }
 .ptag { margin-left: 4px; font-size: 10px; color: #b59b57; cursor: help; }
-
-/* 年最大回撤峰谷日期：百分比下方灰色小字，hover 看完整年月日 */
-.dd-dates { margin-top: 2px; font-size: 11px; line-height: 1.4; color: var(--muted); white-space: nowrap; }
-.dd-dates span + span { margin-left: 8px; }
 .hl-note { color: #d8b96a; }
 
 .ref li { margin-bottom: 5px; }
@@ -324,46 +320,3 @@ table.years tr.partial-year td:first-child { box-shadow: inset 3px 0 0 #f5c542; 
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
 }
 .personal-badge:hover { background: var(--panel2); }
-
-/* ===== 详情页：近 20 年价格走势折线图 ===== */
-.chart-panel { padding: 12px 14px 10px; margin-bottom: 10px; }
-.chart-head {
-  display: flex; align-items: baseline; justify-content: space-between;
-  gap: 12px; flex-wrap: wrap; margin-bottom: 4px;
-}
-.chart-meta { font-size: 12px; color: var(--muted); }
-.chart-hint { font-size: 11px; }
-.price-chart { position: relative; width: 100%; min-height: 300px; }
-.price-chart svg { display: block; width: 100%; height: auto; }
-.chart-loading, .chart-empty {
-  padding: 90px 0; text-align: center; color: var(--muted); font-size: 13px;
-}
-.chart-error {
-  padding: 70px 0; text-align: center; color: var(--up); font-size: 13px;
-}
-.chart-error .chart-retry { margin-left: 8px; padding: 3px 12px; }
-.chart-grid { stroke: var(--line); stroke-width: 1; opacity: 0.7; }
-.chart-tick { stroke: var(--muted); stroke-width: 1; }
-.chart-axis { fill: var(--muted); font-size: 12px; font-family: inherit; }
-.chart-line {
-  fill: none; stroke: var(--accent); stroke-width: 1.6;
-  stroke-linejoin: round; stroke-linecap: round;
-}
-.chart-area { fill: var(--accent); fill-opacity: 0.1; stroke: none; }
-.chart-last { fill: var(--accent); stroke: var(--panel); stroke-width: 1.5; }
-.chart-cross { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; opacity: 0.65; }
-.chart-hover-dot { fill: var(--accent); stroke: #fff; stroke-width: 1.5; }
-.chart-tooltip {
-  position: absolute; z-index: 6; display: none; pointer-events: none;
-  min-width: 128px; padding: 7px 10px; border-radius: 6px;
-  background: var(--panel2); border: 1px solid var(--line);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45); font-size: 12px; line-height: 1.55;
-  white-space: nowrap;
-}
-.chart-tooltip .tt-date { color: var(--muted); }
-.chart-tooltip .tt-price { color: var(--text); font-weight: 600; font-size: 13px; }
-.chart-tooltip .tt-sub { color: var(--muted); font-size: 11px; }
-@media (max-width: 640px) {
-  .price-chart { min-height: 240px; }
-  .chart-hint { display: none; }
-}

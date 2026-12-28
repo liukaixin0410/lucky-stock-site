@@ -719,29 +719,6 @@
           };
         });
       }
-      if (path === "/api/price-chart") {
-        var pc = q.get("code");
-        // 托管快照仅打包近 10 年月线（sparks.json），作为降级视图；20 年完整序列需本地版
-        return loadStaticSparks().then(function () {
-          return staticDetail(pc);
-        }).then(function (rec) {
-          var pts = (rec.price_monthly || []).map(function (p) {
-            return {
-              month: p.month,
-              date: p.month,
-              close: p.close,
-              sub: "月末收盘（前复权）"
-            };
-          }).filter(function (p) { return p.close !== null && p.close !== undefined; });
-          if (!pts.length) throw new Error("托管快照未含该股月线数据");
-          return {
-            points: pts,
-            years: 10,
-            source: "static-snapshot",
-            note: "托管快照仅含近 10 年月线，完整 20 年视图请在本地版查看"
-          };
-        });
-      }
       if (path === "/api/refresh") return staticTriggerUpdate();
       if (path === "/api/enrich-batch" || path === "/api/enrich-all" ||
           path === "/api/enrich-pause" || path === "/api/enrich-resume") {
@@ -2058,7 +2035,6 @@
     var html = "";
     var ya = r.yearly_amplitude || {};
     var yd = r.yearly_drawdown || {};
-    var ydd = r.yearly_drawdown_dates || {};
     for (var i = 1; i <= 10; i++) {
       var c = r.centers[i] || {};
       var stateText = { ok: "正常", not_listed: "未上市", failed: "失败" }[c.status] || c.status;
@@ -2070,17 +2046,8 @@
         var a = numCell(ya[i], 2);
         return a !== NA ? a + "%" : a;
       })();
-      // 年最大回撤：收盘口径负值（pctCell 负绿、0 红=无回撤），缺值与年振幅同显「补齐中」；
-      // 峰谷日期（前复权收盘口径）在百分比下方小字展示，悬停看完整年月日
+      // 年最大回撤：收盘口径负值（pctCell 负绿、0 红=无回撤），缺值与年振幅同显「补齐中」
       var dd = notListed ? dash : pctCell(yd[i], 2);
-      var ddD = notListed ? null : ydd[i];
-      if (ddD && ddD.peak_date && ddD.trough_date) {
-        var ddTip = "峰值日 " + ddD.peak_date + "（谷值前年内最高收盘）；谷值日 " +
-          ddD.trough_date + "（年内最深收盘回撤）；前复权收盘口径";
-        dd = dd + '<div class="dd-dates" title="' + ddTip + '">' +
-          "<span>峰 " + String(ddD.peak_date).slice(5) + "</span>" +
-          "<span>谷 " + String(ddD.trough_date).slice(5) + "</span></div>";
-      }
 
       // 第 1 行=今年：年报未披露时补「最新报告期本年累计 ROE/营收/净利」，整行打标视觉区分
       var rowCls = "", yearCell = c.year, roeHtml, revHtml, npHtml;
@@ -2304,231 +2271,6 @@
     });
   }
 
-  // ======================================================================
-  // 详情页顶部：近 20 年价格走势（月末收盘价·前复权），自研 SVG 折线 + 悬停十字线
-  // ======================================================================
-  function chartMonthOrdinal(m) {
-    return Number(m.slice(0, 4)) * 12 + (Number(m.slice(5, 7)) - 1);
-  }
-
-  function chartNiceStep(range, target) {
-    var raw = range / Math.max(1, target);
-    var mag = Math.pow(10, Math.floor(Math.log(raw) / Math.LN10));
-    var norm = raw / mag;
-    // 1/2/2.5/5/10 常用步长，保证 4~6 条横向网格
-    var mul = norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 2.5 ? 2.5 : norm <= 5 ? 5 : 10;
-    return mul * mag;
-  }
-
-  function chartPriceLabel(v, step) {
-    var dec = step >= 100 ? 0 : step >= 10 ? 1 : 2;
-    return num(v, dec);
-  }
-
-  function renderPriceChart(container, doc) {
-    var raw = (doc && doc.points) || [];
-    var pts = [];
-    raw.forEach(function (p) {
-      var v = Number(p.close);
-      if (!p.month || isNaN(v) || v <= 0) return;  // 剔除脏点，宁缺毋滥
-      pts.push({
-        month: String(p.month),
-        date: p.date || (String(p.month) + "-月末"),
-        v: v
-      });
-    });
-    if (!pts.length) {
-      container.innerHTML = '<div class="chart-empty">暂无可用价格序列（不绘制假数据）</div>';
-      return;
-    }
-    pts.sort(function (a, b) { return a.month < b.month ? -1 : a.month > b.month ? 1 : 0; });
-
-    var W = 1000, H = 360, ML = 64, MR = 26, MT = 20, MB = 36;
-    var pw = W - ML - MR, ph = H - MT - MB;
-    var minI = chartMonthOrdinal(pts[0].month);
-    var maxI = chartMonthOrdinal(pts[pts.length - 1].month);
-    var spanI = Math.max(1, maxI - minI);
-
-    var vmin = Infinity, vmax = -Infinity;
-    pts.forEach(function (p) { if (p.v < vmin) vmin = p.v; if (p.v > vmax) vmax = p.v; });
-    var vpad = (vmax - vmin) * 0.06 || Math.max(vmax * 0.05, 1);
-    var lo = Math.max(0, vmin - vpad), hi = vmax + vpad;
-
-    pts.forEach(function (p) {
-      var idx = chartMonthOrdinal(p.month);
-      p.x = ML + (idx - minI) / spanI * pw;
-      p.y = MT + ph - (p.v - lo) / (hi - lo) * ph;
-    });
-
-    // 横向网格 + Y 轴价格刻度
-    var step = chartNiceStep(hi - lo, 5);
-    var grid = "";
-    for (var t = Math.ceil(lo / step) * step; t <= hi + 1e-9; t += step) {
-      var y = MT + ph - (t - lo) / (hi - lo) * ph;
-      grid += '<line x1="' + ML + '" y1="' + y.toFixed(1) + '" x2="' + (W - MR) +
-        '" y2="' + y.toFixed(1) + '" class="chart-grid"></line>' +
-        '<text x="' + (ML - 8) + '" y="' + (y + 4).toFixed(1) +
-        '" text-anchor="end" class="chart-axis">' + chartPriceLabel(t, step) + "</text>";
-    }
-
-    // X 轴年份刻度（每年 1 月位置），年份跨度越大刻度越稀疏
-    var y0 = Number(pts[0].month.slice(0, 4)), y1 = Number(pts[pts.length - 1].month.slice(0, 4));
-    var yrSpan = y1 - y0;
-    var yrStep = [1, 2, 5, 10].filter(function (s) { return yrSpan / s <= 9; })[0] || 10;
-    var xTicks = "";
-    for (var yr = Math.ceil(y0 / yrStep) * yrStep; yr <= y1; yr += yrStep) {
-      var ord = yr * 12;  // 1 月的月序 = year*12
-      if (ord < minI || ord > maxI) continue;
-      var x = ML + (ord - minI) / spanI * pw;
-      xTicks += '<line x1="' + x.toFixed(1) + '" y1="' + (MT + ph) + '" x2="' +
-        x.toFixed(1) + '" y2="' + (MT + ph + 5) + '" class="chart-tick"></line>' +
-        '<text x="' + x.toFixed(1) + '" y="' + (MT + ph + 20) +
-        '" text-anchor="middle" class="chart-axis">' + yr + "</text>";
-    }
-
-    // 整月缺口分段：停牌/缺月不连线，绝不插值
-    var segs = [], seg = [pts[0]];
-    for (var i = 1; i < pts.length; i++) {
-      if (chartMonthOrdinal(pts[i].month) - chartMonthOrdinal(pts[i - 1].month) > 1) {
-        segs.push(seg);
-        seg = [];
-      }
-      seg.push(pts[i]);
-    }
-    segs.push(seg);
-
-    var baseY = MT + ph;
-    var area = "", lines = "";
-    segs.forEach(function (sg) {
-      if (sg.length < 2) return;
-      area += "M" + sg[0].x.toFixed(1) + "," + baseY.toFixed(1);
-      sg.forEach(function (p) { area += " L" + p.x.toFixed(1) + "," + p.y.toFixed(1); });
-      area += " L" + sg[sg.length - 1].x.toFixed(1) + "," + baseY.toFixed(1) + " Z";
-      lines += '<polyline points="' + sg.map(function (p) {
-        return p.x.toFixed(1) + "," + p.y.toFixed(1);
-      }).join(" ") + '" class="chart-line"></polyline>';
-    });
-    var last = pts[pts.length - 1];
-
-    container.innerHTML =
-      '<svg viewBox="0 0 ' + W + " " + H + '" preserveAspectRatio="xMidYMid meet" role="img" ' +
-      'aria-label="近' + (doc.years || 20) + "年价格走势，共" + pts.length + '个月末点">' +
-      grid +
-      '<path d="' + area + '" class="chart-area"></path>' +
-      lines +
-      xTicks +
-      '<circle cx="' + last.x.toFixed(1) + '" cy="' + last.y.toFixed(1) +
-        '" r="3.2" class="chart-last"></circle>' +
-      '<line id="chartCross" x1="0" y1="' + MT + '" x2="0" y2="' + baseY +
-        '" class="chart-cross" style="display:none"></line>' +
-      '<circle id="chartDot" r="4.5" class="chart-hover-dot" style="display:none"></circle>' +
-      '<rect id="chartHit" x="' + ML + '" y="' + MT + '" width="' + pw + '" height="' + ph +
-        '" fill="transparent" style="cursor:crosshair"></rect>' +
-      "</svg>" +
-      '<div class="chart-tooltip" id="chartTip"></div>';
-
-    var svg = container.querySelector("svg");
-    var hit = container.querySelector("#chartHit");
-    var cross = container.querySelector("#chartCross");
-    var dot = container.querySelector("#chartDot");
-    var tip = container.querySelector("#chartTip");
-
-    function toSvgPoint(ev) {
-      var ctm = svg.getScreenCTM();
-      if (!ctm) return null;
-      var pt = svg.createSVGPoint();
-      pt.x = ev.clientX;
-      pt.y = ev.clientY;
-      return pt.matrixTransform(ctm.inverse());
-    }
-
-    function nearest(x) {
-      var lo2 = 0, hi2 = pts.length - 1;
-      while (lo2 < hi2) {
-        var mid = (lo2 + hi2) >> 1;
-        if (pts[mid].x < x) lo2 = mid + 1; else hi2 = mid;
-      }
-      var cand = [lo2];
-      if (lo2 > 0) cand.push(lo2 - 1);
-      if (lo2 < pts.length - 1) cand.push(lo2 + 1);
-      var best = cand[0];
-      cand.forEach(function (idx) {
-        if (Math.abs(pts[idx].x - x) < Math.abs(pts[best].x - x)) best = idx;
-      });
-      return pts[best];
-    }
-
-    function show(ev) {
-      var sp = toSvgPoint(ev);
-      if (!sp) return;
-      var p = nearest(sp.x);
-      cross.setAttribute("x1", p.x.toFixed(1));
-      cross.setAttribute("x2", p.x.toFixed(1));
-      cross.style.display = "";
-      dot.setAttribute("cx", p.x.toFixed(1));
-      dot.setAttribute("cy", p.y.toFixed(1));
-      dot.style.display = "";
-      tip.innerHTML =
-        '<div class="tt-date">' + p.date + "</div>" +
-        '<div class="tt-price">' + num(p.v, 2) + " 元</div>" +
-        '<div class="tt-sub">' + (p.sub || (p.month + " 月末收盘（前复权）")) + "</div>";
-      tip.style.display = "block";
-      var box = container.getBoundingClientRect();
-      var tw = tip.offsetWidth || 130, th = tip.offsetHeight || 64;
-      var left = ev.clientX - box.left + 14;
-      var top = ev.clientY - box.top - th - 12;
-      if (left + tw > box.width - 6) left = ev.clientX - box.left - tw - 14;
-      if (top < 4) top = ev.clientY - box.top + 16;
-      tip.style.left = left + "px";
-      tip.style.top = top + "px";
-    }
-
-    function hide() {
-      cross.style.display = "none";
-      dot.style.display = "none";
-      tip.style.display = "none";
-    }
-
-    hit.addEventListener("pointermove", show);
-    hit.addEventListener("pointerleave", hide);
-  }
-
-  function loadPriceChart(code, force) {
-    var box = $("priceChart");
-    var meta = $("chartMeta");
-    if (!box) return;
-    box.innerHTML = '<div class="chart-loading">正在加载近 20 年价格…（首次需联网抓取日线，约数秒）</div>';
-    if (meta) meta.textContent = "";
-    var url = "/api/price-chart?code=" + encodeURIComponent(code) + (force ? "&force=true" : "");
-    api("GET", url).then(function (d) {
-      renderPriceChart(box, d);
-      var pts = d.points || [];
-      var parts = [];
-      if (pts.length) {
-        var first = pts[0].month, last = pts[pts.length - 1].month;
-        parts.push("共 " + pts.length + " 个月末点");
-        parts.push(first + " 至 " + last);
-        var spanYears = (Number(last.slice(0, 4)) - Number(first.slice(0, 4))) +
-          (Number(last.slice(5, 7)) - Number(first.slice(5, 7)) + 1) / 12;
-        if (d.years && spanYears < d.years - 0.5) {
-          parts.push("上市不足 " + d.years + " 年，按实际历史展示");
-        }
-        if (d.source) parts.push("数据源 " + d.source);
-        if (d.from_cache) parts.push("本地缓存");
-        if (d.fetch_failed) parts.push("最新抓取失败，显示缓存 " + staleStamp(d));
-        else if (d.stale) parts.push("缓存可能滞后");
-      }
-      if (d.note) parts.push(d.note);
-      if (meta) meta.textContent = parts.join(" · ");
-    }).catch(function (e) {
-      box.innerHTML = '<div class="chart-error">价格走势加载失败：' + (e.message || "未知错误") +
-        ' <button class="btn chart-retry" type="button">重试</button></div>';
-      var btn = box.querySelector(".chart-retry");
-      if (btn) btn.addEventListener("click", function () { loadPriceChart(code, true); });
-      if (meta) meta.textContent = "";
-    });
-  }
-
   function loadDetail() {
     api("GET", "/api/detail?code=" + encodeURIComponent(curCode)).then(function (r) {
       detailRec = r;
@@ -2568,7 +2310,6 @@
       loadDetail();
       loadRoeHistory(curCode, true);
       loadIncomeHistory(curCode, true);
-      loadPriceChart(curCode, true);
     });
     $("watchStar").addEventListener("click", function () {
       var method = detailWatch ? "DELETE" : "POST";
@@ -2579,7 +2320,6 @@
     loadDetail();
     loadRoeHistory(curCode);
     loadIncomeHistory(curCode);
-    loadPriceChart(curCode);
     syncWatchStar();
     api("GET", "/api/enrich-status").then(function (s) {
       var t = s.task || {};
